@@ -1,0 +1,91 @@
+{
+  "name": "RyukGram",
+  "identifier": "com.mrdrvt99.ryukgram",
+  "apiVersion": "v2",
+  "subtitle": "Instagram with RyukGram",
+  "description": "AltStore/SideStore/Feather source for RyukGram (sideload + no-plugins).",
+  "iconURL": "https://raw.githubusercontent.com/mrdrvt99/RyukGram/main/assets/Instagram.png",
+  "website": "https://github.com/mrdrvt99/RyukGram",
+  "sourceURL": "https://raw.githubusercontent.com/mrdrvt99/RyukGram/main/apps.json",
+  "apps": [
+    {
+      "name": "RyukGram (Sideload)",
+      "bundleIdentifier": "com.burbn.instagram.sideload",
+      "developerName": "RyukGram",
+      "subtitle": "RyukGram + Sideload",
+      "localizedDescription": "Instagram pre-patched with RyukGram (Sideload).",
+      "category": "social",
+      "version": "1.6.0",
+      "versionDate": "2026-12-03T17:51:54Z",
+      "versionDescription": "RyukGram 1.6.0 (Sideload)",
+      "downloadURL": "https://github.com/mrdrvt99/RyukGram/releases/download/v1.6.0-457/RyukGram_sideload_v1.6.0_IG457.1.0.ipa",
+      "size": 395981464,
+      "iconURL": "https://raw.githubusercontent.com/mrdrvt99/RyukGram/main/assets/Instagram.png",
+      "tintColor": "E1306C",
+      "screenshotURLs": [],
+      "appPermissions": {
+        "entitlements": [
+          "aps-environment",
+          "com.apple.developer.associated-domains",
+          "com.apple.security.application-groups",
+          "keychain-access-groups",
+          "com.apple.developer.siri",
+          "com.apple.developer.usernotifications.time-sensitive",
+          "com.apple.developer.usernotifications.communication",
+          "get-task-allow"
+        ],
+        "privacy": {}
+      },
+      "versions": [
+        {
+          "version": "1.6.0",
+          "date": "2026-12-03T17:51:54Z",
+          "localizedDescription": "RyukGram 1.6.0 (Sideload)",
+          "downloadURL": "https://github.com/mrdrvt99/RyukGram/releases/download/v1.6.0-457/RyukGram_sideload_v1.6.0_IG457.1.0.ipa",
+          "size": 395981464,
+          "minOSVersion": "15.0"
+        }
+      ]
+    },
+    {
+      "name": "RyukGram (No Plugins)",
+      "bundleIdentifier": "com.burbn.instagram.noplugins",
+      "developerName": "RyukGram",
+      "subtitle": "RyukGram + No Plugins",
+      "localizedDescription": "Instagram pre-patched with RyukGram (No Plugins).",
+      "category": "social",
+      "version": "1.6.0",
+      "versionDate": "2026-12-03T17:51:51Z",
+      "versionDescription": "RyukGram 1.6.0 (No Plugins)",
+      "downloadURL": "https://github.com/mrdrvt99/RyukGram/releases/download/v1.6.0-457/RyukGram_noplugins_v1.6.0_IG457.1.0.ipa",
+      "size": 326285224,
+      "iconURL": "https://raw.githubusercontent.com/mrdrvt99/RyukGram/main/assets/Instagram.png",
+      "tintColor": "E1306C",
+      "screenshotURLs": [],
+      "appPermissions": {
+        "entitlements": [
+          "aps-environment",
+          "com.apple.developer.associated-domains",
+          "com.apple.security.application-groups",
+          "keychain-access-groups",
+          "com.apple.developer.siri",
+          "com.apple.developer.usernotifications.time-sensitive",
+          "com.apple.developer.usernotifications.communication",
+          "get-task-allow"
+        ],
+        "privacy": {}
+      },
+      "versions": [
+        {
+          "version": "1.6.0",
+          "date": "2026-12-03T17:51:51Z",
+          "localizedDescription": "RyukGram 1.6.0 (No Plugins)",
+          "downloadURL": "https://github.com/mrdrvt99/RyukGram/releases/download/v1.6.0-457/RyukGram_noplugins_v1.6.0_IG457.1.0.ipa",
+          "size": 326285224,
+          "minOSVersion": "15.0"
+        }
+      ]
+    }
+  ],
+  "news": []
+}

@@ -55,13 +55,22 @@ env:
     UPSTREAM_REPO: faroukbmiled/RyukGram
 
 jobs:
-    build:
-        name: Build RyukGram from Release
-        runs-on: macos-latest
+    prepare:
+        name: Prepare assets
+        runs-on: xcode-27
         permissions:
             contents: read
-
+        outputs:
+            matrix: ${{ steps.set-matrix.outputs.matrix }}
+            version: ${{ steps.tag.outputs.version }}
+            ig_ver: ${{ steps.ig.outputs.ig_ver }}
+            tag: ${{ steps.tag.outputs.tag }}
         steps:
+            - name: Hide Sensitive Inputs
+              uses: levibostian/action-hide-sensitive-inputs@v1
+              with:
+                exclude_inputs: target,build_sideload,build_noplugins,dup_bundle_id,dup_name,release_tag,upload_artifact
+
             - name: Validate selection
               env:
                 DUP_ID: ${{ inputs.dup_bundle_id }}
@@ -105,7 +114,6 @@ jobs:
                 fi
                 [ -n "$TAG" ] || { echo "::error::Could not resolve release tag."; exit 1; }
                 VERSION="${TAG#v}"
-                # 410 builds pull the RyukGram-410 deb and tag their output -410.
                 SUF=""; [ "$INPUT_TARGET" = "410" ] && SUF="-410"
                 echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
                 echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
@@ -121,9 +129,6 @@ jobs:
               run: |
                 set -euo pipefail
                 mkdir -p packages release-assets
-
-                # 410 tweak lives in the RyukGram-410 deb; main in RyukGram_. The
-                # plugin dylibs are shared, so both targets pull the same ones.
                 if [ "$TARGET" = "410" ]; then DEBP="RyukGram-410_*_rootless.deb"; else DEBP="RyukGram_*_rootless.deb"; fi
                 gh release download "$TAG" --repo "$UPSTREAM_REPO" --dir release-assets --pattern "$DEBP"
                 DEB="$(ls -t release-assets/$DEBP 2>/dev/null | head -n1 || true)"
@@ -167,7 +172,6 @@ jobs:
                 cp -R "$BUNDLE_SRC" packages/RyukGram.bundle
 
                 if [ "${{ inputs.build_sideload }}" = "true" ]; then
-                  # Match the @rpath LC that ipapatch writes into target binaries.
                   cp "$ZX_DYLIB" packages/zxPluginsInject.dylib
                   install_name_tool -id "@rpath/zxPluginsInject.dylib" packages/zxPluginsInject.dylib 2>/dev/null || true
                 fi
@@ -181,13 +185,13 @@ jobs:
                 ls -la packages/RyukGram.bundle | head -20
 
             - name: Prepare Instagram IPA
+              id: ig
               env:
                 Instagram_URL: ${{ inputs.decrypted_instagram_url }}
               run: |
                 set -euo pipefail
                 wget "$Instagram_URL" --no-verbose -O packages/com.burbn.instagram.ipa
 
-                # The IPA is user-supplied, so its version can differ from the deb's.
                 PLIST="$(unzip -Z1 packages/com.burbn.instagram.ipa 'Payload/*.app/Info.plist' 2>/dev/null | awk -F/ 'NF==3' | head -1 || true)"
                 IPA_VER=""
                 if [ -n "$PLIST" ]; then
@@ -199,17 +203,74 @@ jobs:
                 fi
                 if [ -n "$IPA_VER" ]; then
                   echo "IG_VER=${IPA_VER}" >> "$GITHUB_ENV"
+                  echo "ig_ver=${IPA_VER}" >> "$GITHUB_OUTPUT"
                   echo "IG version from IPA: ${IPA_VER} (deb said ${IG_VER})"
                 else
+                  echo "ig_ver=${IG_VER}" >> "$GITHUB_OUTPUT"
                   echo "::warning::Could not read the version from the IPA; keeping IG_VER=${IG_VER}"
                 fi
 
                 ls -la packages
 
+            - name: Set matrix
+              id: set-matrix
+              run: |
+                set -euo pipefail
+                MATRIX="[]"
+                if [ "${{ inputs.build_sideload }}" = "true" ]; then
+                  MATRIX='["sideload"]'
+                fi
+                if [ "${{ inputs.build_noplugins }}" = "true" ]; then
+                  if [ "$MATRIX" = '["sideload"]' ]; then
+                    MATRIX='["sideload","noplugins"]'
+                  else
+                    MATRIX='["noplugins"]'
+                  fi
+                fi
+                echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+
+            - name: Upload packages
+              uses: actions/upload-artifact@v7
+              with:
+                name: packages
+                path: packages/
+                retention-days: 1
+
+    build:
+        name: Build ${{ matrix.build }}
+        needs: prepare
+        runs-on: xcode-27
+        strategy:
+            fail-fast: false
+            matrix:
+                build: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+
+            - name: Install Dependencies
+              run: brew install dpkg
+
+            - name: Install IPA tooling (cyan + ipapatch)
+              run: |
+                pip install --force-reinstall https://github.com/asdfzxcvbn/pyzule-rw/archive/main.zip
+                mkdir -p "$HOME/.local/bin"
+                curl -fLo "$HOME/.local/bin/ipapatch" https://github.com/asdfzxcvbn/ipapatch/releases/download/v2.1.3/ipapatch.macos-arm64
+                chmod +x "$HOME/.local/bin/ipapatch"
+                echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+            - name: Download packages
+              uses: actions/download-artifact@v7
+              with:
+                name: packages
+                path: packages
+
             - name: Build sideloaded IPA (cyan + ipapatch with zxPluginsInject)
-              if: ${{ inputs.build_sideload }}
+              if: matrix.build == 'sideload'
               env:
                 DUP_NAME: ${{ inputs.dup_name }}
+                VERSION: ${{ needs.prepare.outputs.version }}
+                IG_VER: ${{ needs.prepare.outputs.ig_ver }}
               run: |
                 set -euo pipefail
                 rm -f packages/RyukGram-sideloaded.ipa
@@ -222,8 +283,6 @@ jobs:
                   -c 9 -m 15.0 -du \
                   ${NAME_ARGS[@]+"${NAME_ARGS[@]}"}
 
-                # Embed Safari "Open in Instagram" extension before ipapatch
-                # re-signs, so instagram.com links open the app.
                 APPEX_SRC="extensions/OpenInstagramSafariExtension.appex"
                 if [ -d "$APPEX_SRC" ]; then
                   echo "Embedding Safari extension"
@@ -250,10 +309,12 @@ jobs:
                 ls -la packages
 
             - name: Build no-plugins IPA (cyan + NoPluginsPatch, appex stripped)
-              if: ${{ inputs.build_noplugins }}
+              if: matrix.build == 'noplugins'
               env:
                 DUP_ID: ${{ inputs.dup_bundle_id }}
                 DUP_NAME: ${{ inputs.dup_name }}
+                VERSION: ${{ needs.prepare.outputs.version }}
+                IG_VER: ${{ needs.prepare.outputs.ig_ver }}
               run: |
                 set -euo pipefail
                 rm -f packages/RyukGram-noplugins.ipa
@@ -267,7 +328,6 @@ jobs:
                   -c 9 -m 15.0 -du \
                   ${DUP_ARGS[@]+"${DUP_ARGS[@]}"}
 
-                # No-plugins: strip every app extension (no ipapatch, no Safari ext).
                 INJECT_TMP="$(mktemp -d)"
                 unzip -q packages/RyukGram-noplugins.ipa -d "$INJECT_TMP"
                 APP_DIR="$(find "$INJECT_TMP/Payload" -maxdepth 1 -type d -name '*.app' | head -1)"
@@ -284,17 +344,120 @@ jobs:
                 ls -la packages
 
             - name: Upload sideload IPA artifact
-              if: ${{ inputs.upload_artifact && inputs.build_sideload }}
+              if: ${{ inputs.upload_artifact && matrix.build == 'sideload' }}
               uses: actions/upload-artifact@v7
               with:
-                name: RyukGram_sideload_v${{ steps.tag.outputs.version }}_IG${{ env.IG_VER }}
+                name: RyukGram_sideload_v${{ needs.prepare.outputs.version }}_IG${{ needs.prepare.outputs.ig_ver }}
                 path: packages/RyukGram_sideload_v*.ipa
                 if-no-files-found: error
 
             - name: Upload no-plugins IPA artifact
-              if: ${{ inputs.upload_artifact && inputs.build_noplugins }}
+              if: ${{ inputs.upload_artifact && matrix.build == 'noplugins' }}
               uses: actions/upload-artifact@v7
               with:
-                name: RyukGram_noplugins_v${{ steps.tag.outputs.version }}_IG${{ env.IG_VER }}
+                name: RyukGram_noplugins_v${{ needs.prepare.outputs.version }}_IG${{ needs.prepare.outputs.ig_ver }}
                 path: packages/RyukGram_noplugins*.ipa
                 if-no-files-found: error
+
+            - name: Upload release staging artifact
+              uses: actions/upload-artifact@v7
+              with:
+                name: release-${{ matrix.build }}
+                path: packages/RyukGram_*.ipa
+                retention-days: 1
+                if-no-files-found: error
+
+    release:
+        name: Create release with IPAs
+        needs: [prepare, build]
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+
+            - name: Download all IPA artifacts
+              uses: actions/download-artifact@v7
+              with:
+                pattern: release-*
+                path: release-ipas
+                merge-multiple: true
+
+            - name: Create or update release
+              env:
+                GH_TOKEN: ${{ github.token }}
+                VERSION: ${{ needs.prepare.outputs.version }}
+                IG_VER: ${{ needs.prepare.outputs.ig_ver }}
+              run: |
+                set -euo pipefail
+                IG_SHORT="${IG_VER%%.*}"
+                RELEASE_TAG="v${VERSION}-${IG_SHORT}"
+                TITLE="RyukGram ${VERSION} for IG ${IG_VER}"
+                BODY="Sideloaded IPAs built from RyukGram ${VERSION} for Instagram ${IG_VER}."
+
+                if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+                  release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq .id)"
+                  assets="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --paginate)"
+
+                  for f in release-ipas/*.ipa; do
+                    new="$(basename "$f")"
+                    base="${new%.ipa}"
+                    dup=false
+                    if [[ "$base" == *-dup ]]; then dup=true; base="${base%-dup}"; fi
+                    prefix="${base%%_IG*}_IG"
+                    printf '%s' "$assets" | jq -r --arg p "$prefix" --arg new "$new" --argjson dup "$dup" '
+                      .[] | select(.name | startswith($p))
+                          | select((.name | endswith("-dup.ipa")) == $dup)
+                          | select(.name != $new)
+                          | .id' |
+                    while read -r asset_id; do
+                      echo "Deleting stale asset $asset_id"
+                      gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
+                    done
+                  done
+
+                  gh release upload "$RELEASE_TAG" release-ipas/*.ipa --clobber
+                  gh release edit "$RELEASE_TAG" --title "$TITLE" --notes "$BODY"
+                else
+                  gh release create "$RELEASE_TAG" \
+                    --title "$TITLE" \
+                    --notes "$BODY" \
+                    --latest \
+                    release-ipas/*.ipa
+                fi
+                echo "Release created/updated: ${RELEASE_TAG}"
+
+    update-altstore:
+        name: Update AltStore Source
+        needs: release
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+
+            - name: Wait for release to be visible
+              run: sleep 6
+
+            - name: Generate apps.json
+              env:
+                GITHUB_TOKEN: ${{ github.token }}
+              run: python3 scripts/altstore_repos.py
+
+            - name: Commit and push
+              env:
+                GH_TOKEN: ${{ github.token }}
+              run: |
+                git config user.name "github-actions[bot]"
+                git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                git add apps.json
+                if ! git diff --cached --quiet; then
+                  git commit -m "chore(altstore): update RyukGram source"
+                  git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+                  git pull --rebase origin main
+                  git push origin HEAD:main
+                else
+                  echo "No changes to apps.json"
+                fi
