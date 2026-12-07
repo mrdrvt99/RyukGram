@@ -1,16 +1,16 @@
-
-import argparse
 import json
 import os
 import re
+import tempfile
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 OWNER = "mrdrvt99"
 REPO = "RyukGram"
 RAW_BASE = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/main"
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
-
+API_BASE = f"https://api.github.com/repos/{OWNER}/{REPO}"
 ASSET_RE = re.compile(
     r"^RyukGram_(?P<variant>sideload|noplugins)_v(?P<ver>\d+(?:\.\d+)*)"
     r"_IG(?P<ig>\d+(?:\.\d+)*)(?P<dup>-dup)?\.ipa$",
@@ -35,7 +35,7 @@ VARIANTS = [
         "bundle_id": "com.burbn.instagram.sideload",
         "subtitle": "RyukGram + Sideload",
         "description": "Instagram pre-patched with RyukGram (Sideload).",
-        "version_description": "RyukGram {version} (Sideload)",
+        "version_label": "Sideload",
     },
     {
         "key": "noplugins",
@@ -43,11 +43,11 @@ VARIANTS = [
         "bundle_id": "com.burbn.instagram.noplugins",
         "subtitle": "RyukGram + No Plugins",
         "description": "Instagram pre-patched with RyukGram (No Plugins).",
-        "version_description": "RyukGram {version} (No Plugins)",
+        "version_label": "No Plugins",
     },
 ]
 
-COMMON_ENTITLEMENTS = [
+ENTITLEMENTS = [
     "aps-environment",
     "com.apple.developer.associated-domains",
     "com.apple.security.application-groups",
@@ -59,97 +59,93 @@ COMMON_ENTITLEMENTS = [
 ]
 
 
+def parse_date(value):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def format_date(value):
+    return value.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
 def fetch_releases():
     releases = []
     page = 1
-
     while True:
-        url = (
-            f"https://api.github.com/repos/{OWNER}/{REPO}/releases"
-            f"?per_page=100&page={page}"
-        )
-
-        req = urllib.request.Request(url)
-        req.add_header("Accept", "application/vnd.github+json")
-
+        url = f"{API_BASE}/releases?per_page=100&page={page}"
+        request = urllib.request.Request(url)
+        request.add_header("Accept", "application/vnd.github+json")
+        request.add_header("X-GitHub-Api-Version", "2022-11-28")
         if GITHUB_TOKEN:
-            req.add_header("Authorization", f"Bearer {GITHUB_TOKEN}")
-
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            batch = json.loads(resp.read().decode("utf-8"))
-
+            request.add_header("Authorization", f"Bearer {GITHUB_TOKEN}")
+        with urllib.request.urlopen(request, timeout=60) as response:
+            batch = json.loads(response.read().decode("utf-8"))
+        if not isinstance(batch, list):
+            raise RuntimeError("GitHub returned an unexpected releases response")
         releases.extend(batch)
-
         if len(batch) < 100:
             break
-
         page += 1
-
     return releases
 
 
-def collect_versions(variant_key: str, releases: list) -> list:
-    versions = []
-
-    for rel in releases:
-        if rel.get("draft"):
+def collect_versions(variant_key, releases):
+    candidates = {}
+    for release in releases:
+        if release.get("draft"):
             continue
-
-        for asset in rel.get("assets", []):
+        for asset in release.get("assets", []):
             match = ASSET_RE.fullmatch(asset.get("name", ""))
-
-            if not match:
+            if not match or match.group("variant").lower() != variant_key:
                 continue
-
-            if match.group("variant").lower() != variant_key:
-                continue
-
             if match.group("dup"):
+                continue
+
+            download_url = asset.get("browser_download_url", "")
+            expected_prefix = f"https://github.com/{OWNER}/{REPO}/releases/download/"
+            if not isinstance(download_url, str) or not download_url.startswith(expected_prefix):
+                continue
+
+            size = asset.get("size")
+            if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+                continue
+
+            date_value = parse_date(asset.get("updated_at")) or parse_date(release.get("published_at"))
+            if date_value is None:
                 continue
 
             tweak_version = match.group("ver")
             instagram_version = match.group("ig")
-
-            date_str = (
-                asset.get("updated_at")
-                or rel.get("published_at")
-                or rel.get("created_at")
-            )
-
-            download_url = asset.get("browser_download_url")
-
-            if not date_str or not download_url:
-                continue
-
-            versions.append({
-                "version": f"{tweak_version}-IG{instagram_version}",
-                "date": date_str,
-                "localizedDescription": (
-                    f"RyukGram {tweak_version} on Instagram {instagram_version}"
-                ),
+            version = f"{tweak_version}-IG{instagram_version}"
+            entry = {
+                "version": version,
+                "date": format_date(date_value),
+                "localizedDescription": f"RyukGram {tweak_version} ({variant_key}) on Instagram {instagram_version}",
                 "downloadURL": download_url,
-                "size": asset.get("size", 0),
+                "size": size,
                 "minOSVersion": SOURCE["min_os"],
-            })
+                "_sort_date": date_value,
+            }
+            identity = (tweak_version, instagram_version)
+            previous = candidates.get(identity)
+            if previous is None or date_value > previous["_sort_date"]:
+                candidates[identity] = entry
 
-    seen = set()
-    unique_versions = []
-
-    for version in sorted(
-        versions,
-        key=lambda item: item["date"],
-        reverse=True,
-    ):
-        if version["version"] not in seen:
-            seen.add(version["version"])
-            unique_versions.append(version)
-
-    return unique_versions
+    versions = sorted(candidates.values(), key=lambda item: item["_sort_date"], reverse=True)
+    for version in versions:
+        del version["_sort_date"]
+    return versions
 
 
-def build_app(variant: dict, versions: list) -> dict:
+def build_app(variant, versions):
     latest = versions[0]
-
     return {
         "name": variant["name"],
         "bundleIdentifier": variant["bundle_id"],
@@ -159,36 +155,55 @@ def build_app(variant: dict, versions: list) -> dict:
         "category": "social",
         "version": latest["version"],
         "versionDate": latest["date"],
-        "versionDescription": variant["version_description"].format(
-            version=latest["version"].split("-IG")[0]
-        ),
+        "versionDescription": f"RyukGram {latest['version']} ({variant['version_label']})",
         "downloadURL": latest["downloadURL"],
         "size": latest["size"],
         "iconURL": SOURCE["icon"],
         "tintColor": SOURCE["tint"],
         "screenshotURLs": [],
         "appPermissions": {
-            "entitlements": COMMON_ENTITLEMENTS,
+            "entitlements": ENTITLEMENTS,
             "privacy": {},
         },
         "versions": versions,
     }
 
 
-def build_source(releases: list) -> dict:
+def write_json_atomic(path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            dir=str(path.parent),
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temporary_file:
+            temporary_path = temporary_file.name
+            json.dump(data, temporary_file, indent=2)
+            temporary_file.write("\\n")
+            temporary_file.flush()
+            os.fsync(temporary_file.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        if temporary_path and os.path.exists(temporary_path):
+            os.unlink(temporary_path)
+
+
+def main():
+    releases = fetch_releases()
     apps = []
 
     for variant in VARIANTS:
         versions = collect_versions(variant["key"], releases)
-
         if not versions:
-            raise RuntimeError(
-                f"No matching IPAs found for {variant['key']}. "
-                "Existing apps.json was not modified."
+            raise SystemExit(
+                f"No valid {variant['key']} IPA versions found; apps.json left unchanged"
             )
-
         apps.append(build_app(variant, versions))
-
         print(
             f"[{variant['key']}] {len(versions)} version(s), "
             f"latest {versions[0]['version']}"
@@ -207,52 +222,8 @@ def build_source(releases: list) -> dict:
         "news": [],
     }
 
-    return source_json
-
-
-def write_source(source: dict):
-    output = json.dumps(source, indent=2) + "\n"
-    json.loads(output)
-
-    output_path = Path(__file__).resolve().parent.parent / "apps.json"
-    temporary_path = output_path.with_suffix(".json.tmp")
-
-    temporary_path.write_text(output, encoding="utf-8")
-    temporary_path.replace(output_path)
-
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--variant",
-        choices=["sideload", "noplugins"],
-        default=None,
-    )
-    args = parser.parse_args()
-
-    releases = fetch_releases()
-
-    if not releases:
-        raise RuntimeError("No GitHub releases found.")
-
-    if args.variant:
-        variants = [
-            variant for variant in VARIANTS
-            if variant["key"] == args.variant
-        ]
-    else:
-        variants = VARIANTS
-
-    original_variants = VARIANTS[:]
-
-    try:
-        VARIANTS[:] = variants
-        source = build_source(releases)
-        write_source(source)
-    finally:
-        VARIANTS[:] = original_variants
-
-    print("RyukGram AltStore source generated successfully.")
+    write_json_atomic("apps.json", source_json)
+    print("apps.json updated successfully")
 
 
 if __name__ == "__main__":
