@@ -1,3 +1,5 @@
+
+import argparse
 import json
 import os
 import re
@@ -15,13 +17,11 @@ ASSET_RE = re.compile(
     re.IGNORECASE,
 )
 
-BUNDLE_ID = "com.burbn.instagram"
-
 SOURCE = {
     "name": "RyukGram",
     "identifier": "com.mrdrvt99.ryukgram",
-    "subtitle": "Instagram with RyukGram pre-injected",
-    "description": "AltStore/Feather/SideStore/LiveContainer source for Instagram with the RyukGram tweak. Includes a plugins build and a no-plugins build.",
+    "subtitle": "Instagram with RyukGram",
+    "description": "AltStore/SideStore/Feather source for RyukGram (sideload + no-plugins).",
     "icon": f"{RAW_BASE}/assets/Instagram.png",
     "tint": "E1306C",
     "developer": "RyukGram",
@@ -31,15 +31,19 @@ SOURCE = {
 VARIANTS = [
     {
         "key": "sideload",
-        "name": "Instagram (RyukGram)",
-        "subtitle": "RyukGram with plugins",
-        "description": "Instagram pre-patched with RyukGram. Includes app extensions and plugin support.",
+        "name": "RyukGram (Sideload)",
+        "bundle_id": "com.burbn.instagram.sideload",
+        "subtitle": "RyukGram + Sideload",
+        "description": "Instagram pre-patched with RyukGram (Sideload).",
+        "version_description": "RyukGram {version} (Sideload)",
     },
     {
         "key": "noplugins",
-        "name": "Instagram (RyukGram No Plugins)",
-        "subtitle": "RyukGram for any sideloader / free account",
-        "description": "Instagram pre-patched with RyukGram. App extensions are removed so it works with free accounts and any sideloader.",
+        "name": "RyukGram (No Plugins)",
+        "bundle_id": "com.burbn.instagram.noplugins",
+        "subtitle": "RyukGram + No Plugins",
+        "description": "Instagram pre-patched with RyukGram (No Plugins).",
+        "version_description": "RyukGram {version} (No Plugins)",
     },
 ]
 
@@ -54,76 +58,110 @@ COMMON_ENTITLEMENTS = [
     "get-task-allow",
 ]
 
-PRIVACY = {
-    "NSCameraUsageDescription": "Used to take photos and videos.",
-    "NSMicrophoneUsageDescription": "Used to record audio.",
-    "NSPhotoLibraryUsageDescription": "Used to pick and save photos and videos.",
-}
-
 
 def fetch_releases():
     releases = []
     page = 1
+
     while True:
-        url = f"https://api.github.com/repos/{OWNER}/{REPO}/releases?per_page=100&page={page}"
+        url = (
+            f"https://api.github.com/repos/{OWNER}/{REPO}/releases"
+            f"?per_page=100&page={page}"
+        )
+
         req = urllib.request.Request(url)
         req.add_header("Accept", "application/vnd.github+json")
+
         if GITHUB_TOKEN:
             req.add_header("Authorization", f"Bearer {GITHUB_TOKEN}")
-        with urllib.request.urlopen(req) as resp:
+
+        with urllib.request.urlopen(req, timeout=30) as resp:
             batch = json.loads(resp.read().decode("utf-8"))
+
         releases.extend(batch)
+
         if len(batch) < 100:
             break
+
         page += 1
+
     return releases
 
 
 def collect_versions(variant_key: str, releases: list) -> list:
     versions = []
+
     for rel in releases:
         if rel.get("draft"):
             continue
+
         for asset in rel.get("assets", []):
-            m = ASSET_RE.match(asset.get("name", ""))
-            if not m:
-                continue
-            if m.group("variant").lower() != variant_key:
-                continue
-            if m.group("dup"):
+            match = ASSET_RE.fullmatch(asset.get("name", ""))
+
+            if not match:
                 continue
 
-            tweak_ver, ig_ver = m.group("ver"), m.group("ig")
+            if match.group("variant").lower() != variant_key:
+                continue
+
+            if match.group("dup"):
+                continue
+
+            tweak_version = match.group("ver")
+            instagram_version = match.group("ig")
+
+            date_str = (
+                asset.get("updated_at")
+                or rel.get("published_at")
+                or rel.get("created_at")
+            )
+
+            download_url = asset.get("browser_download_url")
+
+            if not date_str or not download_url:
+                continue
+
             versions.append({
-                "version": f"{tweak_ver}-IG{ig_ver}",
-                "date": asset.get("updated_at") or rel.get("published_at"),
-                "localizedDescription": f"RyukGram {tweak_ver} on Instagram {ig_ver}",
-                "downloadURL": asset["browser_download_url"],
-                "size": asset["size"],
+                "version": f"{tweak_version}-IG{instagram_version}",
+                "date": date_str,
+                "localizedDescription": (
+                    f"RyukGram {tweak_version} on Instagram {instagram_version}"
+                ),
+                "downloadURL": download_url,
+                "size": asset.get("size", 0),
                 "minOSVersion": SOURCE["min_os"],
             })
 
     seen = set()
-    unique = []
-    for v in sorted(versions, key=lambda x: x["date"], reverse=True):
-        if v["version"] not in seen:
-            seen.add(v["version"])
-            unique.append(v)
-    return unique
+    unique_versions = []
+
+    for version in sorted(
+        versions,
+        key=lambda item: item["date"],
+        reverse=True,
+    ):
+        if version["version"] not in seen:
+            seen.add(version["version"])
+            unique_versions.append(version)
+
+    return unique_versions
 
 
 def build_app(variant: dict, versions: list) -> dict:
     latest = versions[0]
+
     return {
         "name": variant["name"],
-        "bundleIdentifier": BUNDLE_ID,
+        "bundleIdentifier": variant["bundle_id"],
         "developerName": SOURCE["developer"],
         "subtitle": variant["subtitle"],
         "localizedDescription": variant["description"],
         "category": "social",
         "version": latest["version"],
         "versionDate": latest["date"],
-        "versionDescription": latest["localizedDescription"],
+        "versionDescription": variant["version_description"].format(
+            version=latest["version"].split("-IG")[0]
+        ),
         "downloadURL": latest["downloadURL"],
         "size": latest["size"],
         "iconURL": SOURCE["icon"],
@@ -131,26 +169,30 @@ def build_app(variant: dict, versions: list) -> dict:
         "screenshotURLs": [],
         "appPermissions": {
             "entitlements": COMMON_ENTITLEMENTS,
-            "privacy": PRIVACY,
+            "privacy": {},
         },
         "versions": versions,
     }
 
 
-def main():
-    releases = fetch_releases()
-
+def build_source(releases: list) -> dict:
     apps = []
+
     for variant in VARIANTS:
         versions = collect_versions(variant["key"], releases)
-        if not versions:
-            print(f"[{variant['key']}] no matching IPAs found, skipping")
-            continue
-        apps.append(build_app(variant, versions))
-        print(f"[{variant['key']}] {len(versions)} version(s), latest {versions[0]['version']}")
 
-    if not apps:
-        raise SystemExit("No matching releases found, apps.json left unchanged")
+        if not versions:
+            raise RuntimeError(
+                f"No matching IPAs found for {variant['key']}. "
+                "Existing apps.json was not modified."
+            )
+
+        apps.append(build_app(variant, versions))
+
+        print(
+            f"[{variant['key']}] {len(versions)} version(s), "
+            f"latest {versions[0]['version']}"
+        )
 
     source_json = {
         "name": SOURCE["name"],
@@ -164,8 +206,54 @@ def main():
         "apps": apps,
         "news": [],
     }
-    Path("apps.json").write_text(json.dumps(source_json, indent=2) + "\n", encoding="utf-8")
+
+    return source_json
+
+
+def write_source(source: dict):
+    output = json.dumps(source, indent=2) + "\n"
+    json.loads(output)
+
+    output_path = Path(__file__).resolve().parent.parent / "apps.json"
+    temporary_path = output_path.with_suffix(".json.tmp")
+
+    temporary_path.write_text(output, encoding="utf-8")
+    temporary_path.replace(output_path)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--variant",
+        choices=["sideload", "noplugins"],
+        default=None,
+    )
+    args = parser.parse_args()
+
+    releases = fetch_releases()
+
+    if not releases:
+        raise RuntimeError("No GitHub releases found.")
+
+    if args.variant:
+        variants = [
+            variant for variant in VARIANTS
+            if variant["key"] == args.variant
+        ]
+    else:
+        variants = VARIANTS
+
+    original_variants = VARIANTS[:]
+
+    try:
+        VARIANTS[:] = variants
+        source = build_source(releases)
+        write_source(source)
+    finally:
+        VARIANTS[:] = original_variants
+
+    print("RyukGram AltStore source generated successfully.")
 
 
 if __name__ == "__main__":
-    main()altstore_repos.py
+    main()
