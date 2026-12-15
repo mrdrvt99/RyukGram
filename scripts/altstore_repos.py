@@ -184,7 +184,6 @@ def write_json_atomic(path, data):
         ) as temporary_file:
             temporary_path = temporary_file.name
             json.dump(data, temporary_file, indent=2)
-            temporary_file.write("\\n")
             temporary_file.flush()
             os.fsync(temporary_file.fileno())
         os.replace(temporary_path, path)
