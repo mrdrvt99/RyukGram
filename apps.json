@@ -15,11 +15,11 @@
       "subtitle": "RyukGram + Sideload",
       "localizedDescription": "Instagram pre-patched with RyukGram (Sideload).",
       "category": "social",
-      "version": "2.0.0-IG458.0.0",
-      "versionDate": "2026-12-11T11:48:54Z",
-      "versionDescription": "RyukGram 2.0.0-IG458.0.0 (Sideload)",
-      "downloadURL": "https://github.com/mrdrvt99/RyukGram/releases/download/v2.0.0-458/RyukGram_sideload_v2.0.0_IG458.0.0.ipa",
-      "size": 406119163,
+      "version": "2.0.0-IG459.0.0",
+      "versionDate": "2026-12-15T00:14:16Z",
+      "versionDescription": "RyukGram 2.0.0-IG459.0.0 (Sideload)",
+      "downloadURL": "https://github.com/mrdrvt99/RyukGram/releases/download/v2.0.0-459/RyukGram_sideload_v2.0.0_IG459.0.0.ipa",
+      "size": 409309471,
       "iconURL": "https://raw.githubusercontent.com/mrdrvt99/RyukGram/main/assets/Instagram.png",
       "tintColor": "E1306C",
       "screenshotURLs": [],
@@ -37,6 +37,14 @@
         "privacy": {}
       },
       "versions": [
+        {
+          "version": "2.0.0-IG459.0.0",
+          "date": "2026-12-15T00:14:16Z",
+          "localizedDescription": "RyukGram 2.0.0 (sideload) on Instagram 459.0.0",
+          "downloadURL": "https://github.com/mrdrvt99/RyukGram/releases/download/v2.0.0-459/RyukGram_sideload_v2.0.0_IG459.0.0.ipa",
+          "size": 409309471,
+          "minOSVersion": "15.0"
+        },
         {
           "version": "2.0.0-IG458.0.0",
           "date": "2026-12-11T11:48:54Z",
@@ -86,11 +94,11 @@
       "subtitle": "RyukGram + No Plugins",
       "localizedDescription": "Instagram pre-patched with RyukGram (No Plugins).",
       "category": "social",
-      "version": "2.0.0-IG458.0.0",
-      "versionDate": "2026-12-11T11:48:51Z",
-      "versionDescription": "RyukGram 2.0.0-IG458.0.0 (No Plugins)",
-      "downloadURL": "https://github.com/mrdrvt99/RyukGram/releases/download/v2.0.0-458/RyukGram_noplugins_v2.0.0_IG458.0.0.ipa",
-      "size": 335597455,
+      "version": "2.0.0-IG459.0.0",
+      "versionDate": "2026-12-15T00:14:12Z",
+      "versionDescription": "RyukGram 2.0.0-IG459.0.0 (No Plugins)",
+      "downloadURL": "https://github.com/mrdrvt99/RyukGram/releases/download/v2.0.0-459/RyukGram_noplugins_v2.0.0_IG459.0.0.ipa",
+      "size": 336064160,
       "iconURL": "https://raw.githubusercontent.com/mrdrvt99/RyukGram/main/assets/Instagram.png",
       "tintColor": "E1306C",
       "screenshotURLs": [],
@@ -108,6 +116,14 @@
         "privacy": {}
       },
       "versions": [
+        {
+          "version": "2.0.0-IG459.0.0",
+          "date": "2026-12-15T00:14:12Z",
+          "localizedDescription": "RyukGram 2.0.0 (noplugins) on Instagram 459.0.0",
+          "downloadURL": "https://github.com/mrdrvt99/RyukGram/releases/download/v2.0.0-459/RyukGram_noplugins_v2.0.0_IG459.0.0.ipa",
+          "size": 336064160,
+          "minOSVersion": "15.0"
+        },
         {
           "version": "2.0.0-IG458.0.0",
           "date": "2026-12-11T11:48:51Z",
@@ -152,4 +168,4 @@
     }
   ],
   "news": []
-}
+}\n
