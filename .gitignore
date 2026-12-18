@@ -37,7 +37,6 @@ src/**/wip.xm
 *.dylib
 deploy.sh
 wrapper/
-scripts/*.py
 scripts/__pycache__/
 
 # FFmpegKit frameworks
